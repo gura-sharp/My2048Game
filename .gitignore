@@ -1,0 +1,31 @@
+.DS_Store
+
+# Project docs and local planning notes
+AGENTS.md
+todo.md
+requirements.md
+
+# Local design and verification artifacts
+DesignOutputs/
+
+# Xcode user-specific state
+*.xcuserstate
+*.xcuserdata/
+xcuserdata/
+
+# Xcode build outputs
+build/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+Package.resolved
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output/
