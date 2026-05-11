@@ -11,10 +11,14 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var canUndo = false
     @Published private(set) var isNeonSkinUnlocked: Bool
     @Published private(set) var didUnlockNeonSkin = false
+    @Published private(set) var gameMode: GameMode = .solo
+    @Published private(set) var opponentBoard = GameBoard()
+    @Published private(set) var opponentScore = 0
 
     private let bestScoreKey = "bestScore"
     private let savedGameKey = "savedGame"
     private let neonSkinUnlockedKey = "neonSkinUnlocked"
+    private let gameModeKey = "selectedGameMode"
     private let userDefaults: UserDefaults
     private var isResolvingMove = false
     private var queuedMoveDirection: GameDirection?
@@ -25,13 +29,43 @@ final class GameViewModel: ObservableObject {
         self.userDefaults = userDefaults
         self.bestScore = userDefaults.integer(forKey: bestScoreKey)
         self.isNeonSkinUnlocked = userDefaults.bool(forKey: neonSkinUnlockedKey)
+        self.gameMode = GameMode(rawValue: userDefaults.string(forKey: gameModeKey) ?? "") ?? .solo
 
-        if !restoreSavedGame() {
+        if gameMode == .aiBattle {
+            startAIBattle()
+        } else if !restoreSavedGame() {
             newGame()
         }
     }
 
     func newGame() {
+        switch gameMode {
+        case .solo:
+            startSoloGame()
+        case .aiBattle:
+            startAIBattle()
+        }
+    }
+
+    func setGameMode(_ mode: GameMode) {
+        guard gameMode != mode else {
+            return
+        }
+
+        gameMode = mode
+        userDefaults.set(mode.rawValue, forKey: gameModeKey)
+
+        switch mode {
+        case .solo:
+            if !restoreSavedGame() {
+                startSoloGame()
+            }
+        case .aiBattle:
+            startAIBattle()
+        }
+    }
+
+    private func startSoloGame() {
         isResolvingMove = false
         queuedMoveDirection = nil
         undoUsedThisGame = false
@@ -49,7 +83,32 @@ final class GameViewModel: ObservableObject {
         clearAnimationMarkers(afterNanoseconds: 100_000_000)
     }
 
+    private func startAIBattle() {
+        isResolvingMove = false
+        queuedMoveDirection = nil
+        undoUsedThisGame = false
+        undoSnapshot = nil
+        canUndo = false
+        var random = SystemRandomNumberGenerator()
+
+        withAnimation(.spring(response: 0.14, dampingFraction: 0.84)) {
+            board.reset(using: &random)
+            opponentBoard.reset(using: &random)
+            score = 0
+            opponentScore = 0
+            status = .battlePlaying
+        }
+
+        clearAnimationMarkers(afterNanoseconds: 100_000_000)
+        clearOpponentAnimationMarkers(afterNanoseconds: 100_000_000)
+    }
+
     func move(_ direction: GameDirection) {
+        guard gameMode == .solo else {
+            moveInAIBattle(direction)
+            return
+        }
+
         guard status != .gameOver else {
             return
         }
@@ -104,7 +163,7 @@ final class GameViewModel: ObservableObject {
     }
 
     func undoLastMove() {
-        guard !isResolvingMove, !undoUsedThisGame, let undoSnapshot else {
+        guard gameMode == .solo, !isResolvingMove, !undoUsedThisGame, let undoSnapshot else {
             return
         }
 
@@ -124,6 +183,99 @@ final class GameViewModel: ObservableObject {
 
     func acknowledgeNeonSkinUnlock() {
         didUnlockNeonSkin = false
+    }
+
+    private func moveInAIBattle(_ direction: GameDirection) {
+        guard status == .battlePlaying, !isResolvingMove else {
+            return
+        }
+
+        var nextBoard = board
+        let outcome = nextBoard.move(direction)
+
+        guard outcome.changed else {
+            updateBattleStatus()
+            return
+        }
+
+        isResolvingMove = true
+        canUndo = false
+        score += outcome.scoreDelta
+        updateBestScore()
+
+        withAnimation(.spring(response: 0.10, dampingFraction: 0.86)) {
+            board = nextBoard
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 55_000_000)
+
+            withAnimation(.spring(response: 0.08, dampingFraction: 0.70)) {
+                board.resolvePendingMerges()
+            }
+            updateBattleStatus()
+
+            try? await Task.sleep(nanoseconds: 30_000_000)
+
+            var random = SystemRandomNumberGenerator()
+
+            if status == .battlePlaying {
+                withAnimation(.spring(response: 0.10, dampingFraction: 0.74)) {
+                    board.addRandomTile(using: &random)
+                    updateBattleStatus()
+                }
+            }
+
+            clearAnimationMarkers(afterNanoseconds: 90_000_000)
+
+            if status == .battlePlaying {
+                await playOpponentTurn()
+            }
+
+            isResolvingMove = false
+        }
+    }
+
+    private func playOpponentTurn() async {
+        let directions = GameDirection.allCases.shuffled()
+
+        for direction in directions {
+            var nextBoard = opponentBoard
+            let outcome = nextBoard.move(direction)
+
+            guard outcome.changed else {
+                continue
+            }
+
+            opponentScore += outcome.scoreDelta
+
+            withAnimation(.spring(response: 0.10, dampingFraction: 0.86)) {
+                opponentBoard = nextBoard
+            }
+
+            try? await Task.sleep(nanoseconds: 55_000_000)
+
+            withAnimation(.spring(response: 0.08, dampingFraction: 0.70)) {
+                opponentBoard.resolvePendingMerges()
+            }
+            updateBattleStatus()
+
+            try? await Task.sleep(nanoseconds: 30_000_000)
+
+            var random = SystemRandomNumberGenerator()
+
+            if status == .battlePlaying {
+                withAnimation(.spring(response: 0.10, dampingFraction: 0.74)) {
+                    opponentBoard.addRandomTile(using: &random)
+                    updateBattleStatus()
+                }
+            }
+
+            clearOpponentAnimationMarkers(afterNanoseconds: 90_000_000)
+            return
+        }
+
+        updateBattleStatus()
     }
 
     #if DEBUG
@@ -173,6 +325,21 @@ final class GameViewModel: ObservableObject {
         userDefaults.set(bestScore, forKey: bestScoreKey)
     }
 
+    private func updateBattleStatus() {
+        if board.hasWon {
+            status = .battleWon
+            unlockNeonSkinIfNeeded(allowCelebration: true)
+        } else if opponentBoard.hasWon {
+            status = .battleLost
+        } else if !board.canMove {
+            status = .battleLost
+        } else if !opponentBoard.canMove {
+            status = .battleWon
+        } else {
+            status = .battlePlaying
+        }
+    }
+
     private func updateStatus(for board: GameBoard? = nil, allowUnlockCelebration: Bool = true) {
         let targetBoard = board ?? self.board
 
@@ -217,6 +384,10 @@ final class GameViewModel: ObservableObject {
     }
 
     private func saveCurrentGame() {
+        guard gameMode == .solo else {
+            return
+        }
+
         let savedGame = SavedGame(cells: board.cells, score: score)
 
         guard let data = try? JSONEncoder().encode(savedGame) else {
@@ -232,6 +403,16 @@ final class GameViewModel: ObservableObject {
 
             withAnimation(.easeOut(duration: 0.08)) {
                 board.clearAnimationMarkers()
+            }
+        }
+    }
+
+    private func clearOpponentAnimationMarkers(afterNanoseconds delay: UInt64) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delay)
+
+            withAnimation(.easeOut(duration: 0.08)) {
+                opponentBoard.clearAnimationMarkers()
             }
         }
     }
@@ -252,6 +433,9 @@ enum GameStatus {
     case playing
     case won
     case gameOver
+    case battlePlaying
+    case battleWon
+    case battleLost
 
     var title: String {
         switch self {
@@ -261,6 +445,12 @@ enum GameStatus {
             "2048 Cleared"
         case .gameOver:
             "Game Over"
+        case .battlePlaying:
+            "AI Battle"
+        case .battleWon:
+            "Victory"
+        case .battleLost:
+            "Defeat"
         }
     }
 
@@ -272,6 +462,12 @@ enum GameStatus {
             "Aim for 4096"
         case .gameOver:
             "Try again"
+        case .battlePlaying:
+            "Reach 2048 first"
+        case .battleWon:
+            "Battle complete"
+        case .battleLost:
+            "Try another battle"
         }
     }
 
@@ -283,6 +479,46 @@ enum GameStatus {
             "sparkles"
         case .gameOver:
             "flag.checkered"
+        case .battlePlaying:
+            "person.2.fill"
+        case .battleWon:
+            "trophy.fill"
+        case .battleLost:
+            "xmark.octagon.fill"
+        }
+    }
+}
+
+enum GameMode: String, CaseIterable, Identifiable {
+    case solo
+    case aiBattle
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .solo:
+            "Solo"
+        case .aiBattle:
+            "AI Battle"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .solo:
+            "Classic 2048"
+        case .aiBattle:
+            "Race to 2048"
+        }
+    }
+
+    var systemImageName: String {
+        switch self {
+        case .solo:
+            "square.grid.2x2.fill"
+        case .aiBattle:
+            "person.2.fill"
         }
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-enum GameDirection {
+enum GameDirection: CaseIterable {
     case up
     case down
     case left

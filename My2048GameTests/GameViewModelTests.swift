@@ -63,6 +63,38 @@ final class GameViewModelTests: XCTestCase {
         XCTAssertEqual(GameStatus.won.message, "Aim for 4096")
     }
 
+    func testSelectingAIBattleStartsSeparateOpponentBoard() {
+        let viewModel = GameViewModel(userDefaults: makeUserDefaults())
+
+        viewModel.setGameMode(.aiBattle)
+
+        XCTAssertEqual(viewModel.gameMode, .aiBattle)
+        XCTAssertEqual(viewModel.status, .battlePlaying)
+        XCTAssertEqual(viewModel.score, 0)
+        XCTAssertEqual(viewModel.opponentScore, 0)
+        XCTAssertEqual(viewModel.board.cells.compactMap { $0 }.count, 2)
+        XCTAssertEqual(viewModel.opponentBoard.cells.compactMap { $0 }.count, 2)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
+    func testSelectedGameModePersistsAcrossLaunches() {
+        let userDefaults = makeUserDefaults()
+
+        let viewModel = GameViewModel(userDefaults: userDefaults)
+        viewModel.setGameMode(.aiBattle)
+        let restoredViewModel = GameViewModel(userDefaults: userDefaults)
+
+        XCTAssertEqual(restoredViewModel.gameMode, .aiBattle)
+        XCTAssertEqual(restoredViewModel.status, .battlePlaying)
+    }
+
+    func testBattleStatusCopyExplainsRaceGoal() {
+        XCTAssertEqual(GameStatus.battlePlaying.title, "AI Battle")
+        XCTAssertEqual(GameStatus.battlePlaying.message, "Reach 2048 first")
+        XCTAssertEqual(GameStatus.battleWon.title, "Victory")
+        XCTAssertEqual(GameStatus.battleLost.title, "Defeat")
+    }
+
     #if DEBUG
     func testDebugPrepareBoardBefore2048ClearCreatesMergeReadyBoard() {
         let userDefaults = makeUserDefaults()

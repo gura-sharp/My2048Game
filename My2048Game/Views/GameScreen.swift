@@ -28,14 +28,24 @@ struct GameScreen: View {
             VStack(spacing: 16) {
                 header
                 scoreRow
+                if viewModel.gameMode == .aiBattle {
+                    OpponentPreviewView(
+                        board: viewModel.opponentBoard,
+                        score: viewModel.opponentScore,
+                        status: viewModel.status,
+                        skin: selectedSkin
+                    )
+                }
                 StatusBannerView(status: viewModel.status, skin: selectedSkin)
                 GameBoardView(tiles: viewModel.board.tiles, skin: selectedSkin)
                     .highPriorityGesture(swipeGesture)
-                UndoMoveButton(
-                    skin: selectedSkin,
-                    canUndo: viewModel.canUndo
-                ) {
-                    viewModel.undoLastMove()
+                if viewModel.gameMode == .solo {
+                    UndoMoveButton(
+                        skin: selectedSkin,
+                        canUndo: viewModel.canUndo
+                    ) {
+                        viewModel.undoLastMove()
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -66,8 +76,10 @@ struct GameScreen: View {
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsView(
+                selectedGameMode: viewModel.gameMode,
                 selectedSkin: selectedSkin,
                 isNeonSkinUnlocked: viewModel.isNeonSkinUnlocked,
+                onSelectGameMode: viewModel.setGameMode,
                 onSelectSkin: selectSkin,
                 onRestart: {
                     isShowingSettings = false
@@ -171,7 +183,7 @@ struct GameScreen: View {
     private var scoreRow: some View {
         HStack(spacing: 14) {
             ScoreCard(
-                title: "SCORE",
+                title: viewModel.gameMode == .aiBattle ? "PLAYER" : "SCORE",
                 value: viewModel.score,
                 accent: GameTheme.primaryAction(for: selectedSkin),
                 skin: selectedSkin
@@ -258,8 +270,10 @@ private struct GameTitleView: View {
 private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
+    let selectedGameMode: GameMode
     let selectedSkin: GameSkin
     let isNeonSkinUnlocked: Bool
+    let onSelectGameMode: (GameMode) -> Void
     let onSelectSkin: (GameSkin) -> Void
     let onRestart: () -> Void
     let onPrepare2048Debug: () -> Void
@@ -267,6 +281,27 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Mode")
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: selectedSkin))
+
+                    VStack(spacing: 10) {
+                        ForEach(GameMode.allCases) { mode in
+                            GameModeOptionButton(
+                                mode: mode,
+                                selectedMode: selectedGameMode,
+                                skin: selectedSkin
+                            ) {
+                                onSelectGameMode(mode)
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+                    .overlay(GameTheme.mutedInk(for: selectedSkin).opacity(0.18))
+
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Skin")
                         .font(.system(size: 14, weight: .black, design: .rounded))
@@ -342,7 +377,7 @@ private struct SettingsView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 }
@@ -385,6 +420,51 @@ private struct BoardActionButtonStyle: ButtonStyle {
             }
             .shadow(color: color.opacity(isEnabled && GameTheme.isNeon(skin) ? 0.20 : 0), radius: 10, x: 0, y: 0)
             .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
+    }
+}
+
+private struct GameModeOptionButton: View {
+    let mode: GameMode
+    let selectedMode: GameMode
+    let skin: GameSkin
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: mode.systemImageName)
+                    .font(.system(size: 18, weight: .black))
+                    .frame(width: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode.displayName)
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+
+                    Text(mode.subtitle)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: skin))
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: mode == selectedMode ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .black))
+            }
+            .foregroundStyle(mode == selectedMode ? .white : GameTheme.ink(for: skin))
+            .padding(.horizontal, 14)
+            .frame(height: 64)
+            .background(mode == selectedMode ? GameTheme.primaryAction(for: skin).opacity(GameTheme.isNeon(skin) ? 0.70 : 0.92) : GameTheme.surface(for: skin))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(
+                        mode == selectedMode ? GameTheme.primaryAction(for: skin).opacity(GameTheme.isNeon(skin) ? 0.82 : 0.24) : GameTheme.mutedInk(for: skin).opacity(0.18),
+                        lineWidth: 1.2
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == selectedMode ? .isSelected : [])
     }
 }
 
@@ -576,6 +656,75 @@ private struct NeonUnlockOverlay: View {
     }
 }
 
+private struct OpponentPreviewView: View {
+    let board: GameBoard
+    let score: Int
+    let status: GameStatus
+    let skin: GameSkin
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "cpu.fill")
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(GameTheme.secondaryAction(for: skin))
+
+                    Text("OPPONENT")
+                        .font(.system(size: 12, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: skin))
+                }
+
+                Text(score.formatted())
+                    .font(.system(size: 27, weight: .black, design: .rounded))
+                    .foregroundStyle(GameTheme.ink(for: skin))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+
+                Text(opponentStateText)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(opponentStateColor)
+            }
+
+            Spacer(minLength: 0)
+
+            GameBoardView(tiles: board.tiles, skin: skin)
+                .frame(width: 112, height: 112)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .padding(12)
+        .background(GameTheme.surface(for: skin))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(GameTheme.secondaryAction(for: skin).opacity(GameTheme.isNeon(skin) ? 0.50 : 0.16), lineWidth: 1)
+        }
+    }
+
+    private var opponentStateText: String {
+        switch status {
+        case .battleWon:
+            "Behind"
+        case .battleLost:
+            "Winner"
+        default:
+            "Active"
+        }
+    }
+
+    private var opponentStateColor: Color {
+        switch status {
+        case .battleWon:
+            GameTheme.mutedInk(for: skin)
+        case .battleLost:
+            GameTheme.danger(for: skin)
+        default:
+            GameTheme.secondaryAction(for: skin)
+        }
+    }
+}
+
 struct ScoreCard: View {
     let title: String
     let value: Int
@@ -655,22 +804,22 @@ struct StatusBannerView: View {
 
     private var statusColor: Color {
         switch status {
-        case .playing:
+        case .playing, .battlePlaying:
             GameTheme.primaryAction(for: skin)
-        case .won:
+        case .won, .battleWon:
             GameTheme.achievement(for: skin)
-        case .gameOver:
+        case .gameOver, .battleLost:
             GameTheme.danger(for: skin)
         }
     }
 
     private var activeIndicatorIndex: Int {
         switch status {
-        case .playing:
+        case .playing, .battlePlaying:
             1
-        case .won:
+        case .won, .battleWon:
             2
-        case .gameOver:
+        case .gameOver, .battleLost:
             3
         }
     }
