@@ -2,25 +2,48 @@ import SwiftUI
 
 struct GameScreen: View {
     @ObservedObject var viewModel: GameViewModel
+    @AppStorage("selectedGameSkin") private var selectedSkinRawValue = GameSkin.neon.rawValue
+    @State private var isShowingRestartConfirmation = false
+
+    private var selectedSkin: GameSkin {
+        GameSkin(rawValue: selectedSkinRawValue) ?? .neon
+    }
 
     var body: some View {
         ZStack {
-            GameTheme.background
+            GameTheme.background(for: selectedSkin)
                 .ignoresSafeArea()
 
-            VStack(spacing: 22) {
+            ScreenBackgroundView(skin: selectedSkin)
+                .ignoresSafeArea()
+
+            VStack(spacing: 16) {
                 header
-                StatusBannerView(status: viewModel.status)
-                GameBoardView(tiles: viewModel.board.tiles)
+                scoreRow
+                SkinSegmentedControl(selectedSkin: selectedSkin) { skin in
+                    selectedSkinRawValue = skin.rawValue
+                }
+                StatusBannerView(status: viewModel.status, skin: selectedSkin)
+                GameBoardView(tiles: viewModel.board.tiles, skin: selectedSkin)
                     .highPriorityGesture(swipeGesture)
-                controlRow
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 42)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 560)
+            .padding(.top, 26)
+            .padding(.bottom, 18)
+            .frame(maxWidth: 430)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .alert("Start New Game?", isPresented: $isShowingRestartConfirmation) {
+            Button("Cancel", role: .cancel) { }
+            Button("New Game", role: .destructive) {
+                viewModel.newGame()
+            }
+        } message: {
+            Text("Your current board will be reset.")
+        }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
     }
 
     private var swipeGesture: some Gesture {
@@ -42,129 +65,281 @@ struct GameScreen: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Text("2048")
-                    .font(.system(size: 54, weight: .black, design: .rounded))
-                    .foregroundStyle(GameTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 8) {
-                    ScoreCard(title: "SCORE", value: viewModel.score)
-                    ScoreCard(title: "BEST", value: viewModel.bestScore)
-                }
-                .frame(maxWidth: 220)
+        HStack(alignment: .center, spacing: 14) {
+            IconGameButton(
+                systemImageName: "arrow.uturn.backward",
+                accessibilityLabel: "Undo",
+                color: GameTheme.secondaryAction(for: selectedSkin),
+                skin: selectedSkin,
+                isDisabled: !viewModel.canUndo
+            ) {
+                viewModel.undoLastMove()
             }
 
-            Text("Match tiles")
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(GameTheme.mutedInk)
+            Spacer(minLength: 0)
+
+            GameTitleView(skin: selectedSkin)
+
+            Spacer(minLength: 0)
+
+            IconGameButton(
+                systemImageName: "arrow.clockwise",
+                accessibilityLabel: "New Game",
+                color: GameTheme.primaryAction(for: selectedSkin),
+                skin: selectedSkin
+            ) {
+                isShowingRestartConfirmation = true
+            }
         }
     }
 
-    private var controlRow: some View {
-        HStack(spacing: 12) {
-            Button {
-                viewModel.undoLastMove()
-            } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .frame(width: 112, height: 52)
-            }
-            .buttonStyle(FilledGameButtonStyle(color: GameTheme.secondaryAction))
-            .disabled(!viewModel.canUndo)
-
-            Button {
-                viewModel.newGame()
-            } label: {
-                Label("New Game", systemImage: "arrow.clockwise")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-            }
-            .buttonStyle(FilledGameButtonStyle(color: GameTheme.primaryAction))
+    private var scoreRow: some View {
+        HStack(spacing: 14) {
+            ScoreCard(
+                title: "SCORE",
+                value: viewModel.score,
+                accent: GameTheme.primaryAction(for: selectedSkin),
+                skin: selectedSkin
+            )
+            ScoreCard(
+                title: "BEST",
+                value: viewModel.bestScore,
+                accent: GameTheme.secondaryAction(for: selectedSkin),
+                skin: selectedSkin
+            )
         }
+    }
+}
+
+private struct ScreenBackgroundView: View {
+    let skin: GameSkin
+
+    var body: some View {
+        ZStack {
+            if GameTheme.isNeon(skin) {
+                RadialGradient(
+                    colors: [GameTheme.neonPink.opacity(0.30), .clear],
+                    center: .topLeading,
+                    startRadius: 16,
+                    endRadius: 280
+                )
+
+                RadialGradient(
+                    colors: [GameTheme.neonCyan.opacity(0.24), .clear],
+                    center: .bottomTrailing,
+                    startRadius: 20,
+                    endRadius: 320
+                )
+
+                VStack {
+                    Spacer()
+
+                    CyberFrameLine()
+                        .stroke(
+                            GameTheme.boardStroke(for: skin),
+                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(height: 90)
+                        .opacity(0.58)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 18)
+                        .shadow(color: GameTheme.neonCyan.opacity(0.26), radius: 10, x: 0, y: 0)
+                }
+            }
+        }
+    }
+}
+
+private struct CyberFrameLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let midY = rect.midY
+        let inset: CGFloat = 22
+
+        path.move(to: CGPoint(x: rect.minX + inset, y: midY - 24))
+        path.addLine(to: CGPoint(x: rect.minX + 58, y: rect.maxY - 10))
+        path.addLine(to: CGPoint(x: rect.maxX - 58, y: rect.maxY - 10))
+        path.addLine(to: CGPoint(x: rect.maxX - inset, y: midY - 24))
+
+        return path
+    }
+}
+
+private struct GameTitleView: View {
+    let skin: GameSkin
+
+    var body: some View {
+        Text("2048")
+            .font(.system(size: 62, weight: .black, design: .rounded))
+            .foregroundStyle(GameTheme.titleGradient(for: skin))
+            .lineLimit(1)
+            .minimumScaleFactor(0.72)
+            .shadow(color: GameTheme.neonPink.opacity(GameTheme.isNeon(skin) ? 0.90 : 0), radius: 12, x: 0, y: 0)
+            .shadow(color: GameTheme.neonCyan.opacity(GameTheme.isNeon(skin) ? 0.55 : 0), radius: 18, x: 0, y: 0)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct SkinSegmentedControl: View {
+    let selectedSkin: GameSkin
+    let onSelect: (GameSkin) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(GameSkin.allCases) { skin in
+                Button {
+                    onSelect(skin)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: skin == .classic ? "square.grid.2x2.fill" : "sparkles")
+                            .font(.system(size: 12, weight: .black))
+                        Text(skin.displayName)
+                            .font(.system(size: 12, weight: .black, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .foregroundStyle(foregroundColor(for: skin))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .background(backgroundColor(for: skin))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(skin == selectedSkin ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(GameTheme.surface(for: selectedSkin))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.42 : 0.16), lineWidth: 1)
+        }
+    }
+
+    private func foregroundColor(for skin: GameSkin) -> Color {
+        if skin == selectedSkin {
+            return GameTheme.isNeon(selectedSkin) ? .white : .white
+        }
+
+        return GameTheme.mutedInk(for: selectedSkin)
+    }
+
+    private func backgroundColor(for skin: GameSkin) -> Color {
+        guard skin == selectedSkin else {
+            return .clear
+        }
+
+        return GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.70 : 0.92)
     }
 }
 
 struct ScoreCard: View {
     let title: String
     let value: Int
+    let accent: Color
+    let skin: GameSkin
 
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 5) {
             Text(title)
-                .font(.system(size: 11, weight: .black, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
+                .font(.system(size: 12, weight: .black, design: .rounded))
+                .foregroundStyle(GameTheme.isNeon(skin) ? accent : .white.opacity(0.72))
             Text(value.formatted())
-                .font(.system(size: 20, weight: .black, design: .rounded))
-                .foregroundStyle(.white)
-                .minimumScaleFactor(0.78)
+                .font(.system(size: 28, weight: .black, design: .rounded))
+                .foregroundStyle(GameTheme.isNeon(skin) ? GameTheme.ink(for: skin) : .white)
+                .minimumScaleFactor(0.68)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: 56)
-        .background(GameTheme.scoreCard)
+        .frame(height: 74)
+        .background(GameTheme.scoreCard(for: skin))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(accent.opacity(GameTheme.isNeon(skin) ? 0.82 : 0.18), lineWidth: 1.3)
+        }
+        .shadow(color: accent.opacity(GameTheme.isNeon(skin) ? 0.22 : 0.08), radius: 12, x: 0, y: 0)
     }
 }
 
 struct StatusBannerView: View {
     let status: GameStatus
+    let skin: GameSkin
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(statusColor)
+        HStack(spacing: 11) {
+            Image(systemName: status.systemImageName)
+                .font(.system(size: 15, weight: .black))
+                .foregroundStyle(statusColor)
+                .frame(width: 30, height: 30)
+                .background(statusColor.opacity(GameTheme.isNeon(skin) ? 0.14 : 0.18))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay {
-                    Image(systemName: status.systemImageName)
-                        .font(.system(size: 17, weight: .black))
-                        .foregroundStyle(.white)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(statusColor.opacity(GameTheme.isNeon(skin) ? 0.55 : 0.18), lineWidth: 1)
                 }
-                .frame(width: 42, height: 42)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(status.title)
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .foregroundStyle(GameTheme.ink)
+                    .font(.system(size: 16, weight: .black, design: .rounded))
+                    .foregroundStyle(GameTheme.ink(for: skin))
                 Text(status.message)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(GameTheme.mutedInk)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(GameTheme.mutedInk(for: skin))
             }
 
-            Spacer()
+            Spacer(minLength: 0)
+
+            HStack(spacing: 6) {
+                ForEach(0..<4, id: \.self) { index in
+                    Circle()
+                        .fill(index == activeIndicatorIndex ? statusColor : GameTheme.mutedInk(for: skin).opacity(0.20))
+                        .frame(width: index == activeIndicatorIndex ? 8 : 6, height: index == activeIndicatorIndex ? 8 : 6)
+                        .shadow(color: index == activeIndicatorIndex ? statusColor.opacity(GameTheme.isNeon(skin) ? 0.70 : 0.0) : .clear, radius: 6)
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(GameTheme.surface)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(GameTheme.surface(for: skin))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.black.opacity(0.08), lineWidth: 1)
+                .stroke(statusColor.opacity(GameTheme.isNeon(skin) ? 0.40 : 0.12), lineWidth: 1)
         }
     }
 
     private var statusColor: Color {
         switch status {
         case .playing:
-            GameTheme.primaryAction
+            GameTheme.primaryAction(for: skin)
         case .won:
-            GameTheme.achievement
+            GameTheme.achievement(for: skin)
         case .gameOver:
-            Color(red: 0.84, green: 0.24, blue: 0.30)
+            GameTheme.danger(for: skin)
+        }
+    }
+
+    private var activeIndicatorIndex: Int {
+        switch status {
+        case .playing:
+            1
+        case .won:
+            2
+        case .gameOver:
+            3
         }
     }
 }
 
 struct GameBoardView: View {
     let tiles: [GameTile]
+    let skin: GameSkin
 
-    private let gap: CGFloat = 8
-    private let boardPadding: CGFloat = 10
+    private let gap: CGFloat = 9
+    private let boardPadding: CGFloat = 12
 
     var body: some View {
         GeometryReader { proxy in
@@ -172,18 +347,22 @@ struct GameBoardView: View {
             let tileSide = (side - boardPadding * 2 - gap * CGFloat(GameBoard.size - 1)) / CGFloat(GameBoard.size)
 
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(GameTheme.board)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(GameTheme.board(for: skin))
 
                 ForEach(0..<GameBoard.cellCount, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(GameTheme.emptyTile)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(GameTheme.emptyTile(for: skin))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(Color.white.opacity(GameTheme.isNeon(skin) ? 0.10 : 0.05), lineWidth: 1)
+                        }
                         .frame(width: tileSide, height: tileSide)
                         .position(position(forRow: index / GameBoard.size, column: index % GameBoard.size, tileSide: tileSide))
                 }
 
                 ForEach(tiles) { tile in
-                    GameTileView(tile: tile)
+                    GameTileView(tile: tile, skin: skin)
                         .frame(width: tileSide, height: tileSide)
                         .position(position(forRow: tile.row, column: tile.column, tileSide: tileSide))
                         .zIndex(tile.isMergeSource ? 3 : tile.isMerged ? 2 : 1)
@@ -191,9 +370,16 @@ struct GameBoardView: View {
                 }
             }
             .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(GameTheme.boardStroke(for: skin), lineWidth: GameTheme.isNeon(skin) ? 2 : 1)
+            }
+            .shadow(color: GameTheme.neonPink.opacity(GameTheme.isNeon(skin) ? 0.30 : 0), radius: 16, x: -8, y: -4)
+            .shadow(color: GameTheme.neonCyan.opacity(GameTheme.isNeon(skin) ? 0.28 : 0), radius: 16, x: 8, y: 4)
+            .shadow(color: Color.black.opacity(GameTheme.isNeon(skin) ? 0 : 0.08), radius: 8, x: 0, y: 4)
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func position(forRow row: Int, column: Int, tileSide: CGFloat) -> CGPoint {
@@ -206,61 +392,87 @@ struct GameBoardView: View {
 
 struct GameTileView: View {
     let tile: GameTile
+    let skin: GameSkin
 
     var body: some View {
+        let glow = GameTheme.tileGlow(for: tile.value, skin: skin)
+
         ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(GameTheme.tileBackground(for: tile.value))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(GameTheme.tileBackground(for: tile.value, skin: skin))
 
             Text("\(tile.value)")
                 .font(.system(size: fontSize(for: tile.value), weight: .black, design: .rounded))
-                .foregroundStyle(GameTheme.tileForeground(for: tile.value))
-                .minimumScaleFactor(0.58)
+                .foregroundStyle(GameTheme.tileForeground(for: tile.value, skin: skin))
+                .minimumScaleFactor(0.54)
                 .lineLimit(1)
                 .padding(.horizontal, 4)
+                .shadow(color: glow.opacity(tile.value >= 32 ? 0.72 : 0.25), radius: 5, x: 0, y: 0)
         }
-        .scaleEffect(tile.isMerged ? 1.14 : tile.isNew ? 1.04 : 1)
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(glow.opacity(tile.value >= 32 ? 0.78 : 0.26), lineWidth: tile.value >= 32 && GameTheme.isNeon(skin) ? 1.4 : 1)
+        }
+        .scaleEffect(tile.isMerged ? 1.13 : tile.isNew ? 1.04 : 1)
         .opacity(tile.isMergeSource ? 0.92 : 1)
         .shadow(
-            color: tile.isMerged ? GameTheme.achievement.opacity(0.30) : .clear,
-            radius: tile.isMerged ? 8 : 0,
+            color: glow.opacity(tile.value >= 32 || tile.isMerged ? 0.44 : 0.12),
+            radius: tile.value >= 32 || tile.isMerged ? 12 : 4,
             x: 0,
             y: 0
         )
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .shadow(color: Color.black.opacity(GameTheme.isNeon(skin) ? 0 : 0.10), radius: 4, x: 0, y: 2)
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 
     private func fontSize(for value: Int) -> CGFloat {
         switch value {
         case 0...64:
-            30
+            31
         case 128...512:
             27
         default:
-            23
+            22
         }
     }
 }
 
-struct FilledGameButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
+struct IconGameButton: View {
+    let systemImageName: String
+    let accessibilityLabel: String
     let color: Color
+    let skin: GameSkin
+    var isDisabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImageName)
+                .font(.system(size: 22, weight: .black))
+                .foregroundStyle(color)
+                .frame(width: 50, height: 50)
+        }
+        .buttonStyle(GameIconButtonStyle(color: color, skin: skin))
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.42 : 1)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct GameIconButtonStyle: ButtonStyle {
+    let color: Color
+    let skin: GameSkin
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(.white)
-            .background(color.opacity(backgroundOpacity(isPressed: configuration.isPressed)))
+            .background(GameTheme.surfaceRaised(for: skin))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-    }
-
-    private func backgroundOpacity(isPressed: Bool) -> Double {
-        if !isEnabled {
-            return 0.38
-        }
-
-        return isPressed ? 0.78 : 1
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(color.opacity(configuration.isPressed ? 1 : (GameTheme.isNeon(skin) ? 0.68 : 0.20)), lineWidth: 1.2)
+            }
+            .shadow(color: color.opacity(configuration.isPressed ? 0.42 : (GameTheme.isNeon(skin) ? 0.24 : 0.08)), radius: 10, x: 0, y: 0)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
 
