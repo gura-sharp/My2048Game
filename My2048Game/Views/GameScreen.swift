@@ -2,11 +2,19 @@ import SwiftUI
 
 struct GameScreen: View {
     @ObservedObject var viewModel: GameViewModel
-    @AppStorage("selectedGameSkin") private var selectedSkinRawValue = GameSkin.neon.rawValue
+    @AppStorage("selectedGameSkin") private var selectedSkinRawValue = GameSkin.classic.rawValue
     @State private var isShowingRestartConfirmation = false
+    @State private var isShowingSettings = false
+    @State private var isShowingNeonUnlock = false
 
     private var selectedSkin: GameSkin {
-        GameSkin(rawValue: selectedSkinRawValue) ?? .neon
+        let storedSkin = GameSkin(rawValue: selectedSkinRawValue) ?? .classic
+
+        if storedSkin == .neon, !viewModel.isNeonSkinUnlocked {
+            return .classic
+        }
+
+        return storedSkin
     }
 
     var body: some View {
@@ -20,12 +28,15 @@ struct GameScreen: View {
             VStack(spacing: 16) {
                 header
                 scoreRow
-                SkinSegmentedControl(selectedSkin: selectedSkin) { skin in
-                    selectedSkinRawValue = skin.rawValue
-                }
                 StatusBannerView(status: viewModel.status, skin: selectedSkin)
                 GameBoardView(tiles: viewModel.board.tiles, skin: selectedSkin)
                     .highPriorityGesture(swipeGesture)
+                UndoMoveButton(
+                    skin: selectedSkin,
+                    canUndo: viewModel.canUndo
+                ) {
+                    viewModel.undoLastMove()
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
@@ -33,6 +44,17 @@ struct GameScreen: View {
             .padding(.bottom, 18)
             .frame(maxWidth: 430)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            if isShowingNeonUnlock {
+                NeonUnlockOverlay(skin: selectedSkin) {
+                    dismissNeonUnlock()
+                } openSettings: {
+                    dismissNeonUnlock()
+                    isShowingSettings = true
+                }
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                .zIndex(10)
+            }
         }
         .alert("Start New Game?", isPresented: $isShowingRestartConfirmation) {
             Button("Cancel", role: .cancel) { }
@@ -42,8 +64,68 @@ struct GameScreen: View {
         } message: {
             Text("Your current board will be reset.")
         }
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsView(
+                selectedSkin: selectedSkin,
+                isNeonSkinUnlocked: viewModel.isNeonSkinUnlocked,
+                onSelectSkin: selectSkin,
+                onRestart: {
+                    isShowingSettings = false
+                    isShowingRestartConfirmation = true
+                },
+                onPrepare2048Debug: {
+                    #if DEBUG
+                    isShowingSettings = false
+                    viewModel.prepareBoardBefore2048Clear()
+                    #endif
+                }
+            )
+        }
+        .onAppear {
+            normalizeLockedSkinSelection()
+        }
+        .onChange(of: selectedSkinRawValue) { _, _ in
+            normalizeLockedSkinSelection()
+        }
+        .onChange(of: viewModel.isNeonSkinUnlocked) { _, isUnlocked in
+            if !isUnlocked {
+                normalizeLockedSkinSelection()
+            }
+        }
+        .onChange(of: viewModel.didUnlockNeonSkin) { _, didUnlock in
+            guard didUnlock else {
+                return
+            }
+
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.76)) {
+                isShowingNeonUnlock = true
+            }
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+    }
+
+    private func selectSkin(_ skin: GameSkin) {
+        guard skin != .neon || viewModel.isNeonSkinUnlocked else {
+            selectedSkinRawValue = GameSkin.classic.rawValue
+            return
+        }
+
+        selectedSkinRawValue = skin.rawValue
+    }
+
+    private func normalizeLockedSkinSelection() {
+        if selectedSkinRawValue == GameSkin.neon.rawValue, !viewModel.isNeonSkinUnlocked {
+            selectedSkinRawValue = GameSkin.classic.rawValue
+        }
+    }
+
+    private func dismissNeonUnlock() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            isShowingNeonUnlock = false
+        }
+
+        viewModel.acknowledgeNeonSkinUnlock()
     }
 
     private var swipeGesture: some Gesture {
@@ -66,15 +148,8 @@ struct GameScreen: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
-            IconGameButton(
-                systemImageName: "arrow.uturn.backward",
-                accessibilityLabel: "Undo",
-                color: GameTheme.secondaryAction(for: selectedSkin),
-                skin: selectedSkin,
-                isDisabled: !viewModel.canUndo
-            ) {
-                viewModel.undoLastMove()
-            }
+            Color.clear
+                .frame(width: 50, height: 50)
 
             Spacer(minLength: 0)
 
@@ -83,12 +158,12 @@ struct GameScreen: View {
             Spacer(minLength: 0)
 
             IconGameButton(
-                systemImageName: "arrow.clockwise",
-                accessibilityLabel: "New Game",
+                systemImageName: "gearshape.fill",
+                accessibilityLabel: "Settings",
                 color: GameTheme.primaryAction(for: selectedSkin),
                 skin: selectedSkin
             ) {
-                isShowingRestartConfirmation = true
+                isShowingSettings = true
             }
         }
     }
@@ -180,57 +255,324 @@ private struct GameTitleView: View {
     }
 }
 
-private struct SkinSegmentedControl: View {
+private struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+
     let selectedSkin: GameSkin
-    let onSelect: (GameSkin) -> Void
+    let isNeonSkinUnlocked: Bool
+    let onSelectSkin: (GameSkin) -> Void
+    let onRestart: () -> Void
+    let onPrepare2048Debug: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(GameSkin.allCases) { skin in
-                Button {
-                    onSelect(skin)
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: skin == .classic ? "square.grid.2x2.fill" : "sparkles")
-                            .font(.system(size: 12, weight: .black))
-                        Text(skin.displayName)
-                            .font(.system(size: 12, weight: .black, design: .rounded))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Skin")
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: selectedSkin))
+
+                    VStack(spacing: 10) {
+                        SkinOptionButton(
+                            skin: .classic,
+                            selectedSkin: selectedSkin,
+                            isUnlocked: true
+                        ) {
+                            onSelectSkin(.classic)
+                        }
+
+                        SkinOptionButton(
+                            skin: .neon,
+                            selectedSkin: selectedSkin,
+                            isUnlocked: isNeonSkinUnlocked
+                        ) {
+                            onSelectSkin(.neon)
+                        }
                     }
-                    .foregroundStyle(foregroundColor(for: skin))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 34)
-                    .background(backgroundColor(for: skin))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(skin == selectedSkin ? .isSelected : [])
+
+                Divider()
+                    .overlay(GameTheme.mutedInk(for: selectedSkin).opacity(0.18))
+
+                Button {
+                    onRestart()
+                } label: {
+                    Label("Restart Game", systemImage: "arrow.clockwise")
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                }
+                .buttonStyle(SettingsActionButtonStyle(color: GameTheme.danger(for: selectedSkin), skin: selectedSkin))
+
+                #if DEBUG
+                Divider()
+                    .overlay(GameTheme.mutedInk(for: selectedSkin).opacity(0.18))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Debug")
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: selectedSkin))
+
+                    Button {
+                        onPrepare2048Debug()
+                    } label: {
+                        Label("2048直前盤面にする", systemImage: "hammer.fill")
+                            .font(.system(size: 16, weight: .black, design: .rounded))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(color: GameTheme.secondaryAction(for: selectedSkin), skin: selectedSkin))
+                }
+                #endif
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .background(GameTheme.background(for: selectedSkin).ignoresSafeArea())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(GameTheme.primaryAction(for: selectedSkin))
+                }
             }
         }
-        .padding(4)
-        .background(GameTheme.surface(for: selectedSkin))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.42 : 0.16), lineWidth: 1)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct UndoMoveButton: View {
+    let skin: GameSkin
+    let canUndo: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("一手戻る", systemImage: "arrow.uturn.backward")
+                .font(.system(size: 16, weight: .black, design: .rounded))
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+        }
+        .buttonStyle(BoardActionButtonStyle(color: GameTheme.secondaryAction(for: skin), skin: skin))
+        .disabled(!canUndo)
+        .accessibilityHint(canUndo ? "Undo the previous move" : "Undo is unavailable")
+    }
+}
+
+private struct BoardActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    let color: Color
+    let skin: GameSkin
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isEnabled ? color : GameTheme.mutedInk(for: skin).opacity(0.58))
+            .background(GameTheme.surface(for: skin).opacity(isEnabled ? 0.96 : 0.54))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(
+                        isEnabled ? color.opacity(GameTheme.isNeon(skin) ? 0.78 : 0.34) : GameTheme.mutedInk(for: skin).opacity(0.18),
+                        lineWidth: 1.2
+                    )
+            }
+            .shadow(color: color.opacity(isEnabled && GameTheme.isNeon(skin) ? 0.20 : 0), radius: 10, x: 0, y: 0)
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1)
+    }
+}
+
+private struct SkinOptionButton: View {
+    let skin: GameSkin
+    let selectedSkin: GameSkin
+    let isUnlocked: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: iconName)
+                    .font(.system(size: 18, weight: .black))
+                    .frame(width: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(skin.displayName)
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: selectedSkin))
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: trailingIconName)
+                    .font(.system(size: 16, weight: .black))
+            }
+            .foregroundStyle(foregroundColor)
+            .padding(.horizontal, 14)
+            .frame(height: 64)
+            .background(backgroundColor)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(borderColor, lineWidth: 1.2)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!isUnlocked)
+        .accessibilityAddTraits(skin == selectedSkin ? .isSelected : [])
+    }
+
+    private var iconName: String {
+        switch skin {
+        case .classic:
+            "square.grid.2x2.fill"
+        case .neon:
+            isUnlocked ? "sparkles" : "lock.fill"
         }
     }
 
-    private func foregroundColor(for skin: GameSkin) -> Color {
+    private var trailingIconName: String {
+        if !isUnlocked {
+            return "lock.fill"
+        }
+
+        return skin == selectedSkin ? "checkmark.circle.fill" : "circle"
+    }
+
+    private var subtitle: String {
+        switch skin {
+        case .classic:
+            "Default look"
+        case .neon:
+            isUnlocked ? "Unlocked" : "Clear 2048 to unlock"
+        }
+    }
+
+    private var foregroundColor: Color {
+        if !isUnlocked {
+            return GameTheme.mutedInk(for: selectedSkin).opacity(0.72)
+        }
+
+        return skin == selectedSkin ? .white : GameTheme.ink(for: selectedSkin)
+    }
+
+    private var backgroundColor: Color {
         if skin == selectedSkin {
-            return GameTheme.isNeon(selectedSkin) ? .white : .white
+            return GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.70 : 0.92)
         }
 
-        return GameTheme.mutedInk(for: selectedSkin)
+        return GameTheme.surface(for: selectedSkin)
     }
 
-    private func backgroundColor(for skin: GameSkin) -> Color {
-        guard skin == selectedSkin else {
-            return .clear
+    private var borderColor: Color {
+        if skin == selectedSkin {
+            return GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.82 : 0.24)
         }
 
-        return GameTheme.primaryAction(for: selectedSkin).opacity(GameTheme.isNeon(selectedSkin) ? 0.70 : 0.92)
+        return GameTheme.mutedInk(for: selectedSkin).opacity(0.18)
+    }
+}
+
+private struct SettingsActionButtonStyle: ButtonStyle {
+    let color: Color
+    let skin: GameSkin
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .background(color.opacity(configuration.isPressed ? 0.78 : 0.92))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .shadow(color: color.opacity(GameTheme.isNeon(skin) ? 0.22 : 0.08), radius: 10, x: 0, y: 0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+private struct NeonUnlockOverlay: View {
+    let skin: GameSkin
+    let onDismiss: () -> Void
+    let openSettings: () -> Void
+
+    @State private var isPulsing = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.58)
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(GameTheme.neonCyan.opacity(0.18))
+                        .frame(width: 96, height: 96)
+                        .scaleEffect(isPulsing ? 1.14 : 0.92)
+                        .shadow(color: GameTheme.neonCyan.opacity(0.75), radius: isPulsing ? 26 : 12)
+
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 42, weight: .black))
+                        .foregroundStyle(GameTheme.neonPink)
+                        .shadow(color: GameTheme.neonPink.opacity(0.9), radius: 14)
+                }
+
+                VStack(spacing: 6) {
+                    Text("Neon Skin Unlocked")
+                        .font(.system(size: 28, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.titleGradient(for: .neon))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+
+                    Text("2048 cleared. Aim for 4096.")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: .neon))
+                        .multilineTextAlignment(.center)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Text("Continue")
+                            .font(.system(size: 15, weight: .black, design: .rounded))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(color: GameTheme.surfaceRaised(for: .neon), skin: .neon))
+
+                    Button {
+                        openSettings()
+                    } label: {
+                        Text("Open Settings")
+                            .font(.system(size: 15, weight: .black, design: .rounded))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(color: GameTheme.neonCyan, skin: .neon))
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: 360)
+            .background(GameTheme.surface(for: .neon))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(GameTheme.boardStroke(for: .neon), lineWidth: 1.5)
+            }
+            .shadow(color: GameTheme.neonPink.opacity(0.36), radius: 24, x: -8, y: -4)
+            .shadow(color: GameTheme.neonCyan.opacity(0.28), radius: 24, x: 8, y: 4)
+            .padding(.horizontal, 24)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.92).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
     }
 }
 

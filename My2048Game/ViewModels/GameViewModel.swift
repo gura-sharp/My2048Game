@@ -9,9 +9,12 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var bestScore: Int
     @Published private(set) var status: GameStatus = .playing
     @Published private(set) var canUndo = false
+    @Published private(set) var isNeonSkinUnlocked: Bool
+    @Published private(set) var didUnlockNeonSkin = false
 
     private let bestScoreKey = "bestScore"
     private let savedGameKey = "savedGame"
+    private let neonSkinUnlockedKey = "neonSkinUnlocked"
     private let userDefaults: UserDefaults
     private var isResolvingMove = false
     private var queuedMoveDirection: GameDirection?
@@ -21,6 +24,7 @@ final class GameViewModel: ObservableObject {
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
         self.bestScore = userDefaults.integer(forKey: bestScoreKey)
+        self.isNeonSkinUnlocked = userDefaults.bool(forKey: neonSkinUnlockedKey)
 
         if !restoreSavedGame() {
             newGame()
@@ -118,6 +122,39 @@ final class GameViewModel: ObservableObject {
         saveCurrentGame()
     }
 
+    func acknowledgeNeonSkinUnlock() {
+        didUnlockNeonSkin = false
+    }
+
+    #if DEBUG
+    func prepareBoardBefore2048Clear() {
+        isResolvingMove = false
+        queuedMoveDirection = nil
+        undoUsedThisGame = false
+        undoSnapshot = nil
+        canUndo = false
+        isNeonSkinUnlocked = false
+        didUnlockNeonSkin = false
+        userDefaults.set(false, forKey: neonSkinUnlockedKey)
+
+        let cells: [Int?] = [
+            1024, 1024, nil, nil,
+            2, 4, 8, 16,
+            nil, nil, nil, nil,
+            nil, nil, nil, nil
+        ]
+
+        withAnimation(.spring(response: 0.14, dampingFraction: 0.84)) {
+            board = GameBoard(cells: cells)
+            score = 0
+            status = .playing
+        }
+
+        saveCurrentGame()
+        clearAnimationMarkers(afterNanoseconds: 100_000_000)
+    }
+    #endif
+
     private func playQueuedMoveIfNeeded() {
         guard let direction = queuedMoveDirection else {
             return
@@ -136,15 +173,29 @@ final class GameViewModel: ObservableObject {
         userDefaults.set(bestScore, forKey: bestScoreKey)
     }
 
-    private func updateStatus(for board: GameBoard? = nil) {
+    private func updateStatus(for board: GameBoard? = nil, allowUnlockCelebration: Bool = true) {
         let targetBoard = board ?? self.board
 
         if !targetBoard.canMove {
             status = .gameOver
         } else if targetBoard.hasWon {
             status = .won
+            unlockNeonSkinIfNeeded(allowCelebration: allowUnlockCelebration)
         } else {
             status = .playing
+        }
+    }
+
+    private func unlockNeonSkinIfNeeded(allowCelebration: Bool) {
+        guard !isNeonSkinUnlocked else {
+            return
+        }
+
+        isNeonSkinUnlocked = true
+        userDefaults.set(true, forKey: neonSkinUnlockedKey)
+
+        if allowCelebration {
+            didUnlockNeonSkin = true
         }
     }
 
@@ -160,7 +211,7 @@ final class GameViewModel: ObservableObject {
         undoUsedThisGame = false
         undoSnapshot = nil
         canUndo = false
-        updateStatus()
+        updateStatus(allowUnlockCelebration: false)
         updateBestScore()
         return true
     }
@@ -207,7 +258,7 @@ enum GameStatus {
         case .playing:
             "Ready"
         case .won:
-            "2048"
+            "2048 Cleared"
         case .gameOver:
             "Game Over"
         }
@@ -218,7 +269,7 @@ enum GameStatus {
         case .playing:
             "Swipe to play"
         case .won:
-            "Great move"
+            "Aim for 4096"
         case .gameOver:
             "Try again"
         }

@@ -40,6 +40,55 @@ final class GameViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.board.cells.compactMap { $0 }.count, 2)
     }
 
+    func testRestoringWonBoardUnlocksNeonSkinWithoutCelebration() throws {
+        let userDefaults = makeUserDefaults()
+        let cells: [Int?] = [
+            2, 4, 8, 16,
+            32, 64, 128, 256,
+            512, 1024, 2048, nil,
+            nil, nil, nil, nil
+        ]
+        try savePersistedGame(cells: cells, score: 4096, to: userDefaults)
+
+        let viewModel = GameViewModel(userDefaults: userDefaults)
+
+        XCTAssertTrue(viewModel.isNeonSkinUnlocked)
+        XCTAssertTrue(userDefaults.bool(forKey: "neonSkinUnlocked"))
+        XCTAssertFalse(viewModel.didUnlockNeonSkin)
+        XCTAssertEqual(viewModel.status, .won)
+    }
+
+    func testWonStatusPromptsNextTarget() {
+        XCTAssertEqual(GameStatus.won.title, "2048 Cleared")
+        XCTAssertEqual(GameStatus.won.message, "Aim for 4096")
+    }
+
+    #if DEBUG
+    func testDebugPrepareBoardBefore2048ClearCreatesMergeReadyBoard() {
+        let userDefaults = makeUserDefaults()
+        userDefaults.set(true, forKey: "neonSkinUnlocked")
+        let viewModel = GameViewModel(userDefaults: userDefaults)
+
+        viewModel.prepareBoardBefore2048Clear()
+
+        XCTAssertEqual(
+            viewModel.board.cells,
+            [
+                1024, 1024, nil, nil,
+                2, 4, 8, 16,
+                nil, nil, nil, nil,
+                nil, nil, nil, nil
+            ]
+        )
+        XCTAssertEqual(viewModel.score, 0)
+        XCTAssertEqual(viewModel.status, .playing)
+        XCTAssertFalse(viewModel.canUndo)
+        XCTAssertFalse(viewModel.isNeonSkinUnlocked)
+        XCTAssertFalse(userDefaults.bool(forKey: "neonSkinUnlocked"))
+        XCTAssertFalse(viewModel.didUnlockNeonSkin)
+    }
+    #endif
+
     private func makeUserDefaults() -> UserDefaults {
         let suiteName = "My2048GameTests.\(UUID().uuidString)"
         let userDefaults = UserDefaults(suiteName: suiteName)!
