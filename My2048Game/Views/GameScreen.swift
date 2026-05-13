@@ -6,6 +6,7 @@ struct GameScreen: View {
     @State private var isShowingRestartConfirmation = false
     @State private var isShowingSettings = false
     @State private var isShowingNeonUnlock = false
+    @State private var isShowingBattleVictory = false
 
     private var selectedSkin: GameSkin {
         let storedSkin = GameSkin(rawValue: selectedSkinRawValue) ?? .classic
@@ -25,7 +26,7 @@ struct GameScreen: View {
             ScreenBackgroundView(skin: selectedSkin)
                 .ignoresSafeArea()
 
-            VStack(spacing: 16) {
+            VStack(spacing: viewModel.gameMode == .aiBattle ? 12 : 16) {
                 header
                 if viewModel.gameMode == .aiBattle {
                     BattleScoreStrip(
@@ -35,16 +36,18 @@ struct GameScreen: View {
                     )
                     OpponentPreviewView(
                         board: viewModel.opponentBoard,
-                        score: viewModel.opponentScore,
                         status: viewModel.status,
                         skin: selectedSkin
                     )
                 } else {
                     scoreRow
                 }
-                StatusBannerView(status: viewModel.status, skin: selectedSkin)
+                if viewModel.gameMode == .solo {
+                    StatusBannerView(status: viewModel.status, skin: selectedSkin)
+                }
                 GameBoardView(tiles: viewModel.board.tiles, skin: selectedSkin)
                     .highPriorityGesture(swipeGesture)
+                    .layoutPriority(viewModel.gameMode == .aiBattle ? 1 : 0)
                 if viewModel.gameMode == .solo {
                     UndoMoveButton(
                         skin: selectedSkin,
@@ -67,6 +70,14 @@ struct GameScreen: View {
                 } openSettings: {
                     dismissNeonUnlock()
                     isShowingSettings = true
+                }
+                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                .zIndex(10)
+            }
+
+            if isShowingBattleVictory {
+                BattleVictoryOverlay(skin: selectedSkin) {
+                    dismissBattleVictory()
                 }
                 .transition(.scale(scale: 0.92).combined(with: .opacity))
                 .zIndex(10)
@@ -119,6 +130,20 @@ struct GameScreen: View {
                 isShowingNeonUnlock = true
             }
         }
+        .onChange(of: viewModel.status) { _, status in
+            if viewModel.gameMode == .aiBattle, status == .battleWon {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.76)) {
+                    isShowingBattleVictory = true
+                }
+            } else if status == .battlePlaying {
+                isShowingBattleVictory = false
+            }
+        }
+        .onChange(of: viewModel.gameMode) { _, mode in
+            if mode != .aiBattle {
+                isShowingBattleVictory = false
+            }
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }
@@ -144,6 +169,12 @@ struct GameScreen: View {
         }
 
         viewModel.acknowledgeNeonSkinUnlock()
+    }
+
+    private func dismissBattleVictory() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            isShowingBattleVictory = false
+        }
     }
 
     private var swipeGesture: some Gesture {
@@ -662,9 +693,75 @@ private struct NeonUnlockOverlay: View {
     }
 }
 
+private struct BattleVictoryOverlay: View {
+    let skin: GameSkin
+    let onDismiss: () -> Void
+
+    @State private var isPulsing = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.54)
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(GameTheme.achievement(for: skin).opacity(0.18))
+                        .frame(width: 96, height: 96)
+                        .scaleEffect(isPulsing ? 1.14 : 0.92)
+                        .shadow(color: GameTheme.achievement(for: skin).opacity(0.62), radius: isPulsing ? 26 : 12)
+
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 42, weight: .black))
+                        .foregroundStyle(GameTheme.achievement(for: skin))
+                        .shadow(color: GameTheme.achievement(for: skin).opacity(0.70), radius: 14)
+                }
+
+                VStack(spacing: 6) {
+                    Text("Victory")
+                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.titleGradient(for: skin))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+
+                    Text("AI Battle cleared.")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: skin))
+                        .multilineTextAlignment(.center)
+                }
+
+                Button {
+                    onDismiss()
+                } label: {
+                    Text("Continue")
+                        .font(.system(size: 15, weight: .black, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                }
+                .buttonStyle(SettingsActionButtonStyle(color: GameTheme.achievement(for: skin), skin: skin))
+            }
+            .padding(22)
+            .frame(maxWidth: 340)
+            .background(GameTheme.surface(for: skin))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(GameTheme.achievement(for: skin).opacity(GameTheme.isNeon(skin) ? 0.80 : 0.24), lineWidth: 1.5)
+            }
+            .shadow(color: GameTheme.achievement(for: skin).opacity(GameTheme.isNeon(skin) ? 0.32 : 0.14), radius: 24, x: 0, y: 0)
+            .padding(.horizontal, 24)
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.92).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
+    }
+}
+
 private struct OpponentPreviewView: View {
     let board: GameBoard
-    let score: Int
     let status: GameStatus
     let skin: GameSkin
 
@@ -686,46 +783,19 @@ private struct OpponentPreviewView: View {
                     .foregroundStyle(opponentStateColor)
             }
 
-            HStack(alignment: .center, spacing: 14) {
-                GameBoardView(
-                    tiles: board.tiles,
-                    skin: skin,
-                    gap: 6,
-                    boardPadding: 9,
-                    boardCornerRadius: 8,
-                    tileCornerRadius: 3,
-                    tileFontScale: 0.68
-                )
-                .frame(width: 158, height: 158)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("AI SCORE")
-                        .font(.system(size: 11, weight: .black, design: .rounded))
-                        .foregroundStyle(GameTheme.mutedInk(for: skin))
-
-                    Text(score.formatted())
-                        .font(.system(size: 20, weight: .black, design: .rounded))
-                        .foregroundStyle(GameTheme.ink(for: skin))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.64)
-
-                    Spacer(minLength: 0)
-
-                    Image(systemName: statusIconName)
-                        .font(.system(size: 18, weight: .black))
-                        .foregroundStyle(opponentStateColor)
-                        .frame(width: 36, height: 36)
-                        .background(opponentStateColor.opacity(GameTheme.isNeon(skin) ? 0.14 : 0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(opponentStateColor.opacity(GameTheme.isNeon(skin) ? 0.50 : 0.18), lineWidth: 1)
-                        }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            GameBoardView(
+                tiles: board.tiles,
+                skin: skin,
+                gap: 6,
+                boardPadding: 9,
+                boardCornerRadius: 8,
+                tileCornerRadius: 3,
+                tileFontScale: 0.68
+            )
+            .frame(width: 154, height: 154)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .padding(12)
         .background(GameTheme.surface(for: skin))
@@ -758,16 +828,6 @@ private struct OpponentPreviewView: View {
         }
     }
 
-    private var statusIconName: String {
-        switch status {
-        case .battleWon:
-            "flag.checkered"
-        case .battleLost:
-            "trophy.fill"
-        default:
-            "bolt.fill"
-        }
-    }
 }
 
 private struct BattleScoreStrip: View {

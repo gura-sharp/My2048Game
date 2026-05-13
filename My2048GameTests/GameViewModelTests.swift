@@ -151,8 +151,8 @@ final class GameViewModelTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 180_000_000)
 
         XCTAssertEqual(viewModel.status, .battleWon)
-        XCTAssertTrue(viewModel.isNeonSkinUnlocked)
-        XCTAssertTrue(viewModel.didUnlockNeonSkin)
+        XCTAssertFalse(viewModel.isNeonSkinUnlocked)
+        XCTAssertFalse(viewModel.didUnlockNeonSkin)
     }
     #endif
 

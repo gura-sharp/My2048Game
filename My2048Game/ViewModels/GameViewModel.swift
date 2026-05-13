@@ -336,7 +336,6 @@ final class GameViewModel: ObservableObject {
     private func updateBattleStatus() {
         if board.hasWon {
             status = .battleWon
-            unlockNeonSkinIfNeeded(allowCelebration: true)
         } else if opponentBoard.hasWon {
             status = .battleLost
         } else if !board.canMove {
