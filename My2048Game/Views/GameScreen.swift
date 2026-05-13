@@ -27,14 +27,20 @@ struct GameScreen: View {
 
             VStack(spacing: 16) {
                 header
-                scoreRow
                 if viewModel.gameMode == .aiBattle {
+                    BattleScoreStrip(
+                        playerScore: viewModel.score,
+                        opponentScore: viewModel.opponentScore,
+                        skin: selectedSkin
+                    )
                     OpponentPreviewView(
                         board: viewModel.opponentBoard,
                         score: viewModel.opponentScore,
                         status: viewModel.status,
                         skin: selectedSkin
                     )
+                } else {
+                    scoreRow
                 }
                 StatusBannerView(status: viewModel.status, skin: selectedSkin)
                 GameBoardView(tiles: viewModel.board.tiles, skin: selectedSkin)
@@ -183,7 +189,7 @@ struct GameScreen: View {
     private var scoreRow: some View {
         HStack(spacing: 14) {
             ScoreCard(
-                title: viewModel.gameMode == .aiBattle ? "PLAYER" : "SCORE",
+                title: "SCORE",
                 value: viewModel.score,
                 accent: GameTheme.primaryAction(for: selectedSkin),
                 skin: selectedSkin
@@ -663,35 +669,63 @@ private struct OpponentPreviewView: View {
     let skin: GameSkin
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "cpu.fill")
-                        .font(.system(size: 14, weight: .black))
-                        .foregroundStyle(GameTheme.secondaryAction(for: skin))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "cpu.fill")
+                    .font(.system(size: 13, weight: .black))
+                    .foregroundStyle(GameTheme.secondaryAction(for: skin))
 
-                    Text("OPPONENT")
-                        .font(.system(size: 12, weight: .black, design: .rounded))
-                        .foregroundStyle(GameTheme.mutedInk(for: skin))
-                }
+                Text("OPPONENT")
+                    .font(.system(size: 12, weight: .black, design: .rounded))
+                    .foregroundStyle(GameTheme.mutedInk(for: skin))
 
-                Text(score.formatted())
-                    .font(.system(size: 27, weight: .black, design: .rounded))
-                    .foregroundStyle(GameTheme.ink(for: skin))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
+                Spacer(minLength: 0)
 
                 Text(opponentStateText)
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(opponentStateColor)
             }
 
-            Spacer(minLength: 0)
-
-            GameBoardView(tiles: board.tiles, skin: skin)
-                .frame(width: 112, height: 112)
+            HStack(alignment: .center, spacing: 14) {
+                GameBoardView(
+                    tiles: board.tiles,
+                    skin: skin,
+                    gap: 6,
+                    boardPadding: 9,
+                    boardCornerRadius: 8,
+                    tileCornerRadius: 3,
+                    tileFontScale: 0.68
+                )
+                .frame(width: 158, height: 158)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("AI SCORE")
+                        .font(.system(size: 11, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.mutedInk(for: skin))
+
+                    Text(score.formatted())
+                        .font(.system(size: 20, weight: .black, design: .rounded))
+                        .foregroundStyle(GameTheme.ink(for: skin))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.64)
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: statusIconName)
+                        .font(.system(size: 18, weight: .black))
+                        .foregroundStyle(opponentStateColor)
+                        .frame(width: 36, height: 36)
+                        .background(opponentStateColor.opacity(GameTheme.isNeon(skin) ? 0.14 : 0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(opponentStateColor.opacity(GameTheme.isNeon(skin) ? 0.50 : 0.18), lineWidth: 1)
+                        }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(12)
         .background(GameTheme.surface(for: skin))
@@ -721,6 +755,63 @@ private struct OpponentPreviewView: View {
             GameTheme.danger(for: skin)
         default:
             GameTheme.secondaryAction(for: skin)
+        }
+    }
+
+    private var statusIconName: String {
+        switch status {
+        case .battleWon:
+            "flag.checkered"
+        case .battleLost:
+            "trophy.fill"
+        default:
+            "bolt.fill"
+        }
+    }
+}
+
+private struct BattleScoreStrip: View {
+    let playerScore: Int
+    let opponentScore: Int
+    let skin: GameSkin
+
+    var body: some View {
+        HStack(spacing: 10) {
+            scorePill(title: "YOU", value: playerScore, color: GameTheme.primaryAction(for: skin))
+            scorePill(title: "AI", value: opponentScore, color: GameTheme.secondaryAction(for: skin))
+        }
+        .padding(6)
+        .background(GameTheme.surface(for: skin).opacity(GameTheme.isNeon(skin) ? 0.86 : 0.74))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(GameTheme.boardStroke(for: skin).opacity(GameTheme.isNeon(skin) ? 0.38 : 0.14), lineWidth: 1)
+        }
+    }
+
+    private func scorePill(title: String, value: Int, color: Color) -> some View {
+        HStack(spacing: 7) {
+            Text(title)
+                .font(.system(size: 11, weight: .black, design: .rounded))
+                .foregroundStyle(color)
+                .frame(minWidth: 30, alignment: .leading)
+
+            Text(value.formatted())
+                .font(.system(size: 15, weight: .black, design: .rounded))
+                .foregroundStyle(GameTheme.ink(for: skin))
+                .lineLimit(1)
+                .minimumScaleFactor(0.70)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 34)
+        .background(color.opacity(GameTheme.isNeon(skin) ? 0.10 : 0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(color.opacity(GameTheme.isNeon(skin) ? 0.42 : 0.14), lineWidth: 1)
         }
     }
 }
@@ -828,9 +919,11 @@ struct StatusBannerView: View {
 struct GameBoardView: View {
     let tiles: [GameTile]
     let skin: GameSkin
-
-    private let gap: CGFloat = 9
-    private let boardPadding: CGFloat = 12
+    var gap: CGFloat = 9
+    var boardPadding: CGFloat = 12
+    var boardCornerRadius: CGFloat = 10
+    var tileCornerRadius: CGFloat = 7
+    var tileFontScale: CGFloat = 1
 
     var body: some View {
         GeometryReader { proxy in
@@ -838,14 +931,14 @@ struct GameBoardView: View {
             let tileSide = (side - boardPadding * 2 - gap * CGFloat(GameBoard.size - 1)) / CGFloat(GameBoard.size)
 
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: boardCornerRadius, style: .continuous)
                     .fill(GameTheme.board(for: skin))
 
                 ForEach(0..<GameBoard.cellCount, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: tileCornerRadius, style: .continuous)
                         .fill(GameTheme.emptyTile(for: skin))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: tileCornerRadius, style: .continuous)
                                 .stroke(Color.white.opacity(GameTheme.isNeon(skin) ? 0.10 : 0.05), lineWidth: 1)
                         }
                         .frame(width: tileSide, height: tileSide)
@@ -853,7 +946,12 @@ struct GameBoardView: View {
                 }
 
                 ForEach(tiles) { tile in
-                    GameTileView(tile: tile, skin: skin)
+                    GameTileView(
+                        tile: tile,
+                        skin: skin,
+                        cornerRadius: tileCornerRadius,
+                        fontScale: tileFontScale
+                    )
                         .frame(width: tileSide, height: tileSide)
                         .position(position(forRow: tile.row, column: tile.column, tileSide: tileSide))
                         .zIndex(tile.isMergeSource ? 3 : tile.isMerged ? 2 : 1)
@@ -861,9 +959,9 @@ struct GameBoardView: View {
                 }
             }
             .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: boardCornerRadius, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: boardCornerRadius, style: .continuous)
                     .stroke(GameTheme.boardStroke(for: skin), lineWidth: GameTheme.isNeon(skin) ? 2 : 1)
             }
             .shadow(color: GameTheme.neonPink.opacity(GameTheme.isNeon(skin) ? 0.30 : 0), radius: 16, x: -8, y: -4)
@@ -884,16 +982,18 @@ struct GameBoardView: View {
 struct GameTileView: View {
     let tile: GameTile
     let skin: GameSkin
+    var cornerRadius: CGFloat = 7
+    var fontScale: CGFloat = 1
 
     var body: some View {
         let glow = GameTheme.tileGlow(for: tile.value, skin: skin)
 
         ZStack {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(GameTheme.tileBackground(for: tile.value, skin: skin))
 
             Text("\(tile.value)")
-                .font(.system(size: fontSize(for: tile.value), weight: .black, design: .rounded))
+                .font(.system(size: fontSize(for: tile.value) * fontScale, weight: .black, design: .rounded))
                 .foregroundStyle(GameTheme.tileForeground(for: tile.value, skin: skin))
                 .minimumScaleFactor(0.54)
                 .lineLimit(1)
@@ -901,7 +1001,7 @@ struct GameTileView: View {
                 .shadow(color: glow.opacity(tile.value >= 32 ? 0.72 : 0.25), radius: 5, x: 0, y: 0)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .stroke(glow.opacity(tile.value >= 32 ? 0.78 : 0.26), lineWidth: tile.value >= 32 && GameTheme.isNeon(skin) ? 1.4 : 1)
         }
         .scaleEffect(tile.isMerged ? 1.13 : tile.isNew ? 1.04 : 1)
@@ -913,7 +1013,7 @@ struct GameTileView: View {
             y: 0
         )
         .shadow(color: Color.black.opacity(GameTheme.isNeon(skin) ? 0 : 0.10), radius: 4, x: 0, y: 2)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
     private func fontSize(for value: Int) -> CGFloat {

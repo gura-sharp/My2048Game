@@ -298,12 +298,20 @@ final class GameViewModel: ObservableObject {
 
         withAnimation(.spring(response: 0.14, dampingFraction: 0.84)) {
             board = GameBoard(cells: cells)
+            if gameMode == .aiBattle {
+                var random = SystemRandomNumberGenerator()
+                opponentBoard.reset(using: &random)
+                opponentScore = 0
+            }
             score = 0
-            status = .playing
+            status = gameMode == .aiBattle ? .battlePlaying : .playing
         }
 
         saveCurrentGame()
         clearAnimationMarkers(afterNanoseconds: 100_000_000)
+        if gameMode == .aiBattle {
+            clearOpponentAnimationMarkers(afterNanoseconds: 100_000_000)
+        }
     }
     #endif
 

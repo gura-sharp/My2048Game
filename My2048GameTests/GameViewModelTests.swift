@@ -119,6 +119,41 @@ final class GameViewModelTests: XCTestCase {
         XCTAssertFalse(userDefaults.bool(forKey: "neonSkinUnlocked"))
         XCTAssertFalse(viewModel.didUnlockNeonSkin)
     }
+
+    func testDebugPrepareBoardBefore2048ClearKeepsBattleModePlayable() {
+        let viewModel = GameViewModel(userDefaults: makeUserDefaults())
+        viewModel.setGameMode(.aiBattle)
+
+        viewModel.prepareBoardBefore2048Clear()
+
+        XCTAssertEqual(
+            viewModel.board.cells,
+            [
+                1024, 1024, nil, nil,
+                2, 4, 8, 16,
+                nil, nil, nil, nil,
+                nil, nil, nil, nil
+            ]
+        )
+        XCTAssertEqual(viewModel.status, .battlePlaying)
+        XCTAssertEqual(viewModel.score, 0)
+        XCTAssertEqual(viewModel.opponentScore, 0)
+        XCTAssertEqual(viewModel.opponentBoard.cells.compactMap { $0 }.count, 2)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
+    func testBattleDebugBoardCanWinOnNextMove() async {
+        let viewModel = GameViewModel(userDefaults: makeUserDefaults())
+        viewModel.setGameMode(.aiBattle)
+        viewModel.prepareBoardBefore2048Clear()
+
+        viewModel.move(.left)
+        try? await Task.sleep(nanoseconds: 180_000_000)
+
+        XCTAssertEqual(viewModel.status, .battleWon)
+        XCTAssertTrue(viewModel.isNeonSkinUnlocked)
+        XCTAssertTrue(viewModel.didUnlockNeonSkin)
+    }
     #endif
 
     private func makeUserDefaults() -> UserDefaults {
