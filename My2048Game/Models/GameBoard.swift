@@ -79,11 +79,15 @@ struct GameBoard: Equatable {
     }
 
     var hasWon: Bool {
-        tiles.contains { $0.value >= 2048 }
+        hasTile(atLeast: 2048)
     }
 
     var canMove: Bool {
         !emptyIndices.isEmpty || hasAdjacentMatch
+    }
+
+    func hasTile(atLeast targetValue: Int) -> Bool {
+        tiles.contains { $0.value >= targetValue }
     }
 
     mutating func reset<R: RandomNumberGenerator>(using random: inout R) {
@@ -94,6 +98,11 @@ struct GameBoard: Equatable {
 
     @discardableResult
     mutating func addRandomTile<R: RandomNumberGenerator>(using random: inout R) -> Bool {
+        addRandomTile(value: Int.random(in: 1...10, using: &random) == 1 ? 4 : 2, using: &random)
+    }
+
+    @discardableResult
+    mutating func addRandomTile<R: RandomNumberGenerator>(value: Int, using random: inout R) -> Bool {
         let emptyCells = emptyIndices
 
         guard let index = emptyCells.randomElement(using: &random) else {
@@ -102,7 +111,7 @@ struct GameBoard: Equatable {
 
         tiles.append(
             GameTile(
-                value: Int.random(in: 1...10, using: &random) == 1 ? 4 : 2,
+                value: value,
                 row: index / GameBoard.size,
                 column: index % GameBoard.size,
                 isNew: true

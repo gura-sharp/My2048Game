@@ -9,6 +9,10 @@ import SwiftUI
 
 @main
 struct My2048GameApp: App {
+    init() {
+        BundledFontRegistrar.registerFonts()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
